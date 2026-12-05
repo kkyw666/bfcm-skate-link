@@ -1,133 +1,160 @@
-<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<meta name="robots" content="noindex">
-<title>正在进入滑板场…</title>
-<style>
-  html,body{height:100%;margin:0;background:#07070a;color:#eceaf5;
-    font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
-  .wrap{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;
-    gap:16px;padding:28px;text-align:center}
-  .deck{width:104px;height:26px;position:relative;margin-bottom:2px}
-  .deck i{position:absolute;left:0;right:0;height:8px;border-radius:6px;
-    background:linear-gradient(90deg,#c288f7,#7a5cff);opacity:.9}
-  .deck i:first-child{top:0}
-  .deck i:last-child{bottom:0}
-  .deck b{position:absolute;left:12px;right:12px;top:8px;bottom:8px;border-radius:4px;
-    background:#15151d;box-shadow:inset 0 0 0 1px #2a2a3a}
-  .deck b::before,.deck b::after{content:"";position:absolute;width:9px;height:9px;border-radius:50%;
-    background:#c288f7;top:-1px;box-shadow:0 0 12px #c288f7}
-  .deck b::before{left:8px}
-  .deck b::after{right:8px}
-  .t{font-size:18px;letter-spacing:.03em}
-  .s{color:#8d8ba4;font-size:13px;max-width:340px}
-  a{color:#c288f7}
-  .err{color:#f08a8a}
-  .bar{width:200px;height:3px;background:#1b1b26;border-radius:99px;overflow:hidden}
-  .bar i{display:block;height:100%;width:35%;background:linear-gradient(90deg,#7a5cff,#c288f7);
-    border-radius:99px;animation:run 1.1s ease-in-out infinite}
-  @keyframes run{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
-  .room{font:12px/1 ui-monospace,Consolas,monospace;color:#6d6b85;letter-spacing:.12em}
-</style>
-</head>
-<body>
-<div class="wrap">
-  <div class="deck"><i></i><b></b><i></i></div>
-  <div class="t" id="msg">正在连进场子…</div>
-  <div class="bar" id="bar"><i></i></div>
-  <div class="s" id="sub">正在读取最新地址</div>
-  <div class="room" id="room">ROOM SKATE01</div>
-  <div class="s"><a id="manual" href="#" hidden>没反应？点这里手动进入</a></div>
-</div>
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+<script>window.__rafShim=1;</script>
 <script>
-(function () {
-  'use strict';
-  // 兜底：latest.json 拿不到时用这个地址（publish 时会一起写进来）
-  var FALLBACK = 'https://boards-donna-peterson-happiness.trycloudflare.com/?code=SKATEDEV';
-  var RETRY_MS = 4000, MAX_TRIES = 12;      // 最多等 ~48 秒，够隧道换地址 + Pages 生效
-
-  var msg = document.getElementById('msg');
-  var sub = document.getElementById('sub');
-  var manual = document.getElementById('manual');
-  var tries = 0;
-
-  function text(m, s) { msg.textContent = m; if (s) sub.textContent = s; }
-
-  function go(url) {
-    manual.href = url;
-    manual.hidden = false;
-    text('进去了，马上开滑', '没跳转就点下面的链接');
-    location.replace(url);
-  }
-
-  function fail() {
-    document.getElementById('bar').style.display = 'none';
-    msg.className = 't err';
-    text('暂时进不去', '房主可能刚重启，过 10 秒刷新这个页面');
-    if (FALLBACK && FALLBACK.indexOf('http') === 0) { manual.href = FALLBACK; manual.hidden = false; }
-  }
-
-  // 带超时的 fetch
-  function get(url, ms, asJson) {
-    var ctrl = new AbortController();
-    var timer = setTimeout(function () { ctrl.abort(); }, ms);
-    return fetch(url, { cache: 'no-store', signal: ctrl.signal })
-      .then(function (r) {
-        clearTimeout(timer);
-        if (!r.ok) throw new Error('http ' + r.status);
-        return asJson ? r.json() : r.text();
-      })
-      .catch(function (e) { clearTimeout(timer); throw e; });
-  }
-
-  // 探活：目标隧道是不是真的通了（服务端 /api/health 带 CORS）
-  function healthy(base) {
-    return get(base.replace(/\/$/, '') + '/api/health?t=' + Date.now(), 6000, true)
-      .then(function (d) { return !!(d && d.ok); })
-      .catch(function () { return false; });
-  }
-
-  function latest() {
-    return get('latest.json?t=' + Date.now(), 7000, true).then(function (d) {
-      if (!d || !d.url) throw new Error('no url');
-      return d;
-    });
-  }
-
-  function attempt() {
-    tries++;
-    latest().then(function (d) {
-      var base = d.base || String(d.url).split('?')[0];
-      return healthy(base).then(function (ok) {
-        if (ok) return go(d.url);
-        throw new Error('tunnel not ready');
-      });
-    }).catch(function () {
-      if (tries >= MAX_TRIES) {
-        if (FALLBACK && FALLBACK.indexOf('http') === 0) {
-          // 最后一次机会：直接试兜底地址（它可能还活着）
-          return healthy(String(FALLBACK).split('?')[0]).then(function (ok) {
-            if (ok) return go(FALLBACK);
-            fail();
-          });
-        }
-        return fail();
-      }
-      text('房主在换地址…', '第 ' + tries + ' 次重试，别关页面');
-      setTimeout(attempt, RETRY_MS);
-    });
-  }
-
-  attempt();
-  // 兜底计时：万一某次 fetch 卡死，12 秒后强制重来一轮
-  setTimeout(function () {
-    if (location.href.indexOf('latest.json') === -1 && msg.textContent.indexOf('进去了') === -1) {
-      if (tries === 1) { tries = 0; attempt(); }
-    }
-  }, 12000);
+(function(){
+  var raf = window.requestAnimationFrame, caf = window.cancelAnimationFrame, q = new Map(), n = 1;
+  window.requestAnimationFrame = function(cb){
+    if (document.visibilityState === 'visible') return raf.call(window, cb);
+    var k = n++; q.set(k, cb); return k;
+  };
+  window.cancelAnimationFrame = function(k){
+    if (q.has(k)) { q.delete(k); return; }
+    return caf.call(window, k);
+  };
+  setInterval(function(){
+    if (document.visibilityState === 'visible' || !q.size) return;
+    var batch = [];
+    q.forEach(function(cb, k){ batch.push(cb); });
+    q.clear();
+    var t = performance.now();
+    for (var i = 0; i < batch.length; i++) { try { batch[i](t); } catch (e) {} }
+  }, 33);
 })();
 </script>
+    <meta charset="utf-8" />
+    <title>滑板乐园</title>
+    <link id="favicon" rel="icon" href="./assets/favicon-BqWNjxT8.ico" />
+
+    <meta name="csrf-param" content="authenticity_token" />
+<meta name="csrf-token" content="eEz2SK8m8dqjaeJRf76XyEeYlnfLJunqQ2u3ebnQZMIuHF3VUveihRSXyv7s3r0W1QiHoa-sS48k9llMhR4x7w" />
+
+    <meta
+  name="viewport"
+  content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+/>
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+
+
+    
+<meta name="description" content="Access real-time global shopping stats on Shopify this Black Friday Cyber Monday" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="滑板乐园" />
+<meta property="og:title" content="滑板乐园" />
+<meta property="og:description" content="Access real-time global shopping stats on Shopify this Black Friday Cyber Monday" />
+<meta property="og:url" content="https://bfcm.shopify.com" />
+<meta property="og:image" content="./assets/share-CULONpUG.jpg" />
+<meta property="og:image:secure_url" content="./assets/share-CULONpUG.jpg" />
+<meta property="og:image:type" content="image/jpeg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Shopify BFCM Live Globe 2026" />
+<meta property="og:video" content="./assets/social-share-BTyKkrTx.mp4" />
+<meta property="og:video:secure_url" content="./assets/social-share-BTyKkrTx.mp4" />
+<meta property="og:video:type" content="video/mp4" />
+<meta property="og:video:width" content="1440" />
+<meta property="og:video:height" content="1080" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@Shopify" />
+<meta name="twitter:account_id" content="17136315" />
+<meta name="twitter:title" content="滑板乐园" />
+<meta name="twitter:description" content="Access real-time global shopping stats on Shopify this Black Friday Cyber Monday" />
+<meta name="twitter:image" content="./assets/share-CULONpUG.jpg" />
+<meta name="twitter:image:alt" content="Shopify BFCM Live Globe 2026" />
+
+
+    
+    
+    <script data-ws-endpoint="1">
+(function () {
+  'use strict';
+  function parse(u) { try { return new URL(u); } catch (e) { return null; } }
+  var ws = '';
+  try {
+    var q = new URLSearchParams(location.search).get('ws');
+    if (q) ws = decodeURIComponent(q);
+  } catch (e) {}
+  if (!ws) {
+    try {
+      var x = new XMLHttpRequest();
+      x.open('GET', 'latest.json?t=' + Date.now(), false);   // 同步，只为了拿地址
+      x.send(null);
+      if (x.status === 200) {
+        var d = JSON.parse(x.responseText);
+        var u = d && d.base ? parse(d.base) : null;
+        if (u) ws = (u.protocol === 'https:' ? 'wss://' : 'ws://') + u.host + '/ws';
+      }
+    } catch (e) {}
+  }
+  window.__SKATE_WS = ws || '';
+  window.__SKATE_API = ws ? ws.replace(/^ws/, 'http').replace(/\/ws$/, '') : '';
+})();
+</script>
+<script src="./assets/application-BwAXl8Ni.js" crossorigin="" type="module"></script><link rel="modulepreload" href="./assets/react-XMpEB8Iu.js" as="script" crossorigin=""><link rel="stylesheet" crossorigin="" href="./assets/application-DbBVBQa_.css" />
+    <script type="application/json" id="world-prefetch">["./assets/World-BDjh5uoe.js","./assets/World-BGLO5nxl.css","./assets/rapier-BZxLuSDh.js","./assets/beach-BNRVQRXQ.glb","./assets/basis_transcoder-gz-VXdx5NbI.wasm","./assets/basis_transcoder-o4Hde_L7.js","./assets/clips-Cp8eKOfk.glb","./assets/rider-8hLA3rnq.glb","./assets/clouds-BPQ2A6dP.ktx2","./assets/server_room_light-DlCXht87.bin","./assets/ClothingMerchant-B8wCLLXZ.glb","./assets/ConstructionGuy-BArE8ZNG.glb","./assets/FoodGuy-CJRLEPcL.glb","./assets/GroundCargoBot-DSmrdwhB.glb","./assets/Lifeguard-BsMQ19oH.glb","./assets/ServerGuy-lFCVujUm.glb","./assets/SkateMerchant-BzxWyiov.glb","./assets/backpack-lznltcnA.glb","./assets/bfcm_letters-BPLgSIu5.glb","./assets/hardware-BN_HEKz1.glb","./assets/milestone_bag-BWbxxvlR.glb","./assets/sailboat-D-vzO24p.glb","./assets/sewing-Cw3FwZwn.glb","./assets/skate-D71EkIR8.glb","./assets/train-DrwLzsRi.glb","./assets/blossom-wkQoYx6O.webp","./assets/confetti_gradients_atlas-BYAD4Jx3.webp","./assets/leaf-CUu2KtuG.webp","./assets/flags-atlas-DbF5sTJM.ktx2","./assets/concrete_base-udzs4FVA.ktx2","./assets/plywood_grain-DxeOx71s.ktx2","./assets/noise-Ck9lD19L.webp","./assets/stains-CINJ9cVm.ktx2","./assets/wear-Bsx2FtBc.webp","./assets/atlas-DOMqrX1-.bin","./assets/leaves-C9ZHhWj0.webp","./assets/ivy-DHqtIkht.bin","./assets/beds-CmDA_3PY.webm","./assets/birds-DHYfyEoS.webm","./assets/celebration-CYmD6goJ.webm","./assets/confetti-CJXxPwfE.webm","./assets/cues-gz6sFa10.webm","./assets/drill-1XA3DQAx.webm","./assets/electric-BRpp_UlW.webm","./assets/fans-D3J-_D97.webm","./assets/fire-CTYZLvbX.webm","./assets/gulls-DLH6u4NC.webm","./assets/hedge-BhHCIeWf.webm","./assets/oneshots-DzP_JgpR.webm","./assets/quests-DGhr_pdi.webm","./assets/race-DLpaUy-h.webm","./assets/rocket-BBTgZAFp.webm","./assets/ropes-BPxCGDjM.webm","./assets/server-R8vnN_DP.webm","./assets/sewing-Coyyprdm.webm","./assets/voices-kcMZvpwN.webm","./assets/waterfall-BS8PhG1d.webm","./assets/waves-CrgMTqK8.webm","./assets/Logos_and_Patterns-DzGGCOfc.ktx2","./assets/Skratchmask_1k-wIhsO9kJ.ktx2","./assets/board-PfsPWPu7.glb","./assets/bottom_baggy-shorts-COoiJoz4.glb","./assets/bottom_baggy-CGSguEFF.glb","./assets/bottom_jogger-DnQ2y5B6.glb","./assets/bottom_shorts-Z1G2fH25.glb","./assets/bottom_skinny-BbBk39Rm.glb","./assets/feet_boots-Bt9la8cd.glb","./assets/feet_converse-CKYSezC6.glb","./assets/feet_runners-DedmBoBN.glb","./assets/feet_slippers-BYCjhnJe.glb","./assets/feet_vans-CsgVER9B.glb","./assets/Head_Antenna-BLhPqFSK.glb","./assets/Head_Bear-z2GV2Xqz.glb","./assets/Head_Cap-APpg6dC7.glb","./assets/Head_Cat-ejpVKemC.glb","./assets/Head_Punk-BqsIRszx.glb","./assets/Head_Round-4FqGHHoB.glb","./assets/Head_Shark-BKGCIm41.glb","./assets/Head_Spire-fj9Qrt3W.glb","./assets/top_hoodie-C9znF8HW.glb","./assets/top_jeans-jacket-BT0MJQ3V.glb","./assets/top_puffer-jacket-Bv27dw71.glb","./assets/top_shirt-DfLscVO4.glb","./assets/top_work-shirt-ApV4jWAI.glb","./assets/AtlantisLevel-B3C_ZDFI.js#atlantis","./assets/atlantis-5hC__k-G.glb#atlantis","./assets/bubble-Bt3oWCYG.ktx2#atlantis","./assets/fish_atlas-8kap4ZTK.ktx2#atlantis","./assets/caustics-Daqoetlj.ktx2#atlantis","./assets/water_normals-oMJIJqEc.ktx2#atlantis"]</script>
+  <link rel="stylesheet" href="./custom.css" />
+</head>
+
+  <body>
+    <style>
+  #boot-globe {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0a0a0a;
+    pointer-events: none;
+  }
+  #boot-globe svg {
+    display: block;
+    width: calc(288 / 1080 * 100vmin);
+    height: calc(288 / 1080 * 100vmin);
+    transform: scale(0.38) rotate(20deg);
+  }
+  #boot-globe .bg-g path,
+  #boot-globe .bg-g circle {
+    vector-effect: non-scaling-stroke;
+  }
+  #boot-globe .bg-m {
+    transform-box: view-box;
+    transform-origin: 50px 50px;
+    animation: bg-spin 4.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  }
+  @keyframes bg-spin {
+    from { transform: scaleX(-1); }
+    to { transform: scaleX(1); }
+  }
+</style>
+<div id="boot-globe" aria-hidden="true">
+  <svg viewBox="0 0 100 100">
+    <g class="bg-g" fill="none" stroke="#c288f7" stroke-width="1.15" stroke-linecap="round">
+      <path d="M58.59 96.72A18.18 6.23 0 0 1 41.41 96.72" />
+      <path d="M81.27 85.76A33.59 11.52 0 0 1 18.73 85.76" />
+      <path d="M93.38 69.35A43.88 15.05 0 0 1 6.62 69.35" />
+      <path d="M97.50 50.00A47.50 16.29 0 0 1 2.50 50.00" />
+      <path d="M93.38 30.65A43.88 15.05 0 1 1 6.62 30.65" />
+      <path d="M81.27 14.24A33.59 11.52 0 1 1 18.73 14.24" />
+      <path d="M58.59 3.28A18.18 6.23 0 1 1 41.41 3.28" />
+      <path class="bg-m" d="M50 2.50A47.50 47.50 0 0 1 50 97.50" style="animation-delay:0s" />
+      <path class="bg-m" d="M50 2.50A47.50 47.50 0 0 1 50 97.50" style="animation-delay:-0.6s" />
+      <path class="bg-m" d="M50 2.50A47.50 47.50 0 0 1 50 97.50" style="animation-delay:-1.2s" />
+      <path class="bg-m" d="M50 2.50A47.50 47.50 0 0 1 50 97.50" style="animation-delay:-1.8s" />
+      <path class="bg-m" d="M50 2.50A47.50 47.50 0 0 1 50 97.50" style="animation-delay:-2.4s" />
+      <path class="bg-m" d="M50 2.50A47.50 47.50 0 0 1 50 97.50" style="animation-delay:-3s" />
+      <path class="bg-m" d="M50 2.50A47.50 47.50 0 0 1 50 97.50" style="animation-delay:-3.6s" />
+      <path class="bg-m" d="M50 2.50A47.50 47.50 0 0 1 50 97.50" style="animation-delay:-4.2s" />
+      <circle cx="50" cy="50" r="47.5" />
+    </g>
+  </svg>
+</div>
+<div id="root"></div>
+<div id="dux" data-live="true"></div>
+
+  <script src="./build-guard.js?v=1" data-build-guard="1"></script>
 </body>
 </html>
+
