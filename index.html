@@ -45,40 +45,88 @@
 (function () {
   'use strict';
   // 兜底：latest.json 拿不到时用这个地址（publish 时会一起写进来）
-  var FALLBACK = 'https://universe-indianapolis-mentor-tones.trycloudflare.com/?code=SKATE01';
+  var FALLBACK = 'https://restrict-buck-dover-yours.trycloudflare.com/?code=SKATE01';
+  var RETRY_MS = 4000, MAX_TRIES = 12;      // 最多等 ~48 秒，够隧道换地址 + Pages 生效
+
   var msg = document.getElementById('msg');
   var sub = document.getElementById('sub');
   var manual = document.getElementById('manual');
+  var tries = 0;
+
+  function text(m, s) { msg.textContent = m; if (s) sub.textContent = s; }
 
   function go(url) {
-    if (!url) return fail();
     manual.href = url;
     manual.hidden = false;
-    msg.textContent = '进去了，马上开滑';
-    sub.textContent = '没跳转就点下面的链接';
+    text('进去了，马上开滑', '没跳转就点下面的链接');
     location.replace(url);
   }
 
   function fail() {
     document.getElementById('bar').style.display = 'none';
-    msg.textContent = '暂时进不去';
     msg.className = 't err';
-    sub.textContent = '房主可能刚重启服务器，等 10 秒刷新这个页面';
+    text('暂时进不去', '房主可能刚重启，过 10 秒刷新这个页面');
+    if (FALLBACK && FALLBACK.indexOf('http') === 0) { manual.href = FALLBACK; manual.hidden = false; }
   }
 
-  var ctrl = new AbortController();
-  var timer = setTimeout(function () { ctrl.abort(); }, 9000);
+  // 带超时的 fetch
+  function get(url, ms, asJson) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, ms);
+    return fetch(url, { cache: 'no-store', signal: ctrl.signal })
+      .then(function (r) {
+        clearTimeout(timer);
+        if (!r.ok) throw new Error('http ' + r.status);
+        return asJson ? r.json() : r.text();
+      })
+      .catch(function (e) { clearTimeout(timer); throw e; });
+  }
 
-  fetch('latest.json?t=' + Date.now(), { cache: 'no-store', signal: ctrl.signal })
-    .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-    .then(function (d) {
-      clearTimeout(timer);
-      if (d && d.url) go(d.url); else go(FALLBACK);
-    })
-    .catch(function () {
-      clearTimeout(timer);
-      go(FALLBACK);
+  // 探活：目标隧道是不是真的通了（服务端 /api/health 带 CORS）
+  function healthy(base) {
+    return get(base.replace(/\/$/, '') + '/api/health?t=' + Date.now(), 6000, true)
+      .then(function (d) { return !!(d && d.ok); })
+      .catch(function () { return false; });
+  }
+
+  function latest() {
+    return get('latest.json?t=' + Date.now(), 7000, true).then(function (d) {
+      if (!d || !d.url) throw new Error('no url');
+      return d;
     });
+  }
+
+  function attempt() {
+    tries++;
+    latest().then(function (d) {
+      var base = d.base || String(d.url).split('?')[0];
+      return healthy(base).then(function (ok) {
+        if (ok) return go(d.url);
+        throw new Error('tunnel not ready');
+      });
+    }).catch(function () {
+      if (tries >= MAX_TRIES) {
+        if (FALLBACK && FALLBACK.indexOf('http') === 0) {
+          // 最后一次机会：直接试兜底地址（它可能还活着）
+          return healthy(String(FALLBACK).split('?')[0]).then(function (ok) {
+            if (ok) return go(FALLBACK);
+            fail();
+          });
+        }
+        return fail();
+      }
+      text('房主在换地址…', '第 ' + tries + ' 次重试，别关页面');
+      setTimeout(attempt, RETRY_MS);
+    });
+  }
+
+  attempt();
+  // 兜底计时：万一某次 fetch 卡死，12 秒后强制重来一轮
+  setTimeout(function () {
+    if (location.href.indexOf('latest.json') === -1 && msg.textContent.indexOf('进去了') === -1) {
+      if (tries === 1) { tries = 0; attempt(); }
+    }
+  }, 12000);
 })();
 </script>
 </body>
