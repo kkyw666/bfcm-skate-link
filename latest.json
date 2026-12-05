@@ -1,6 +1,6 @@
 {
-  "url": "https://example.trycloudflare.com/?code=SKATE01",
-  "base": "https://example.trycloudflare.com",
+  "url": "https://seattle-scan-beats-publish.trycloudflare.com/?code=SKATE01",
+  "base": "https://seattle-scan-beats-publish.trycloudflare.com",
   "room": "SKATE01",
-  "updated": "2026-12-05T17:32:54Z"
+  "updated": "2026-12-05T17:33:54Z"
 }
