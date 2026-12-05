@@ -75,6 +75,21 @@
     });
   }
 
+  /* ---------------- 换隧道跟随 ----------------
+     页面（Pages）在加载时把 __SKATE_WS 定死了；隧道一换，老页面会一直戳死地址。
+     这里定期回读 latest.json，发现地址变了就刷新一次，拿到新地址。 */
+  function refreshEndpoint() {
+    return fetch('latest.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.base) return false;
+        var ws = String(d.base).replace(/^http/, 'ws').replace(/\/+$/, '') + '/ws';
+        if (window.__SKATE_WS && ws !== window.__SKATE_WS) { location.reload(); return true; }
+        return false;
+      })
+      .catch(function () { return false; });
+  }
+
   /* ---------------- 排队中 ---------------- */
   function ensureToken() {
     if (/(^|;\s*)skq=/.test(document.cookie)) return;
@@ -159,7 +174,11 @@
       document.body.appendChild(el);
     }
     var sub = document.getElementById('serverLockSub');
-    if (sub) sub.textContent = '第 ' + n + ' 次重试…（服务端可能在换隧道地址）';
+    if (sub) {
+      var host = '';
+      try { host = new URL(API || location.href).host; } catch (e) {}
+      sub.textContent = '第 ' + n + ' 次重试…（服务端可能在换隧道地址）' + (host ? ' · ' + host : '');
+    }
   }
 
   function hideLock() {
@@ -191,6 +210,7 @@
         if (healthFails >= 2) {
           locked = true;
           showLock(healthFails - 1);
+          refreshEndpoint();          // 可能是换隧道了：回读 latest.json
         }
       });
   }
@@ -203,6 +223,7 @@
     setInterval(checkHealth, HEALTH_MS);
     checkQueue();
     setInterval(checkQueue, HEALTH_MS);
+    setInterval(refreshEndpoint, 60000);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) { checkVersion(); checkHealth(); }
     });
