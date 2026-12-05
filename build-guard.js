@@ -94,7 +94,7 @@
         'border-top-color:#c288f7;animation:skSpin 1s linear infinite"></div>' +
         '<div style="font-size:17px;letter-spacing:.02em">连不上服务器</div>' +
         '<div id="serverLockSub" style="color:#8d8ba4;font-size:13px;max-width:320px">' +
-        '正在重试…（手机端可能在换隧道地址）</div>' +
+        '正在重试…（服务端可能在换隧道地址）</div>' +
         '<div style="color:#6d6b85;font-size:12px">固定入口 ' +
         'https://kkyw666.github.io/bfcm-skate-link/</div>';
       var style = document.createElement('style');
@@ -103,7 +103,7 @@
       document.body.appendChild(el);
     }
     var sub = document.getElementById('serverLockSub');
-    if (sub) sub.textContent = '第 ' + n + ' 次重试…（手机端可能在换隧道地址）';
+    if (sub) sub.textContent = '第 ' + n + ' 次重试…（服务端可能在换隧道地址）';
   }
 
   function hideLock() {
