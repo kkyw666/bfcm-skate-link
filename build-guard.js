@@ -75,6 +75,62 @@
     });
   }
 
+  /* ---------------- 排队中 ---------------- */
+  function ensureToken() {
+    if (/(^|;\s*)skq=/.test(document.cookie)) return;
+    var t = (Math.random().toString(16) + Math.random().toString(16)).replace(/[^0-9a-f]/g, '').slice(0, 24);
+    document.cookie = 'skq=' + t + '; path=/; max-age=86400';
+  }
+
+  function showQueue(q) {
+    var el = document.getElementById('queueLock');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'queueLock';
+      el.style.cssText = [
+        'position:fixed', 'left:50%', 'bottom:34px', 'transform:translateX(-50%)',
+        'z-index:99997', 'display:flex', 'align-items:center', 'gap:10px',
+        'padding:11px 18px', 'border-radius:14px',
+        'background:rgba(12,12,18,.95)', 'color:#eceaf5',
+        'border:1px solid rgba(194,136,247,.5)',
+        'font:500 13px/1.5 Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif',
+        'box-shadow:0 10px 30px rgba(0,0,0,.6)', 'pointer-events:none', 'white-space:nowrap'
+      ].join(';');
+      document.body.appendChild(el);
+    }
+    el.innerHTML = '';
+    var dot = document.createElement('span');
+    dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:#c288f7;box-shadow:0 0 10px #c288f7;animation:skPulse 1.2s ease-in-out infinite';
+    var box = document.createElement('div');
+    box.innerHTML = '房间已满 ' + q.players + '/' + q.capacity +
+      ' · 你排在第 <b style="color:#c288f7">' + q.position + '</b> 位（共 ' + q.waiting + ' 人等待）' +
+      '<div style="color:#8d8ba4;font-size:12px;margin-top:2px">有人退出会自动进入，不用刷新</div>';
+    el.appendChild(dot);
+    el.appendChild(box);
+    if (!document.getElementById('skPulse')) {
+      var st = document.createElement('style');
+      st.id = 'skPulse';
+      st.textContent = '@keyframes skPulse{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}';
+      document.head.appendChild(st);
+    }
+  }
+
+  function hideQueue() {
+    var el = document.getElementById('queueLock');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  function checkQueue() {
+    if (reloading || locked) { hideQueue(); return; }
+    fetch(apiUrl('/api/queue') + '?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (q) {
+        if (!q || !q.ok) return;
+        if (q.state === 'waiting') showQueue(q); else hideQueue();
+      })
+      .catch(function () {});
+  }
+
   /* ---------------- 连接锁 ---------------- */
   function showLock(n) {
     var el = document.getElementById('serverLock');
@@ -140,10 +196,13 @@
   }
 
   function start() {
+    ensureToken();
     checkVersion();
     setInterval(checkVersion, POLL_MS);
     checkHealth();
     setInterval(checkHealth, HEALTH_MS);
+    checkQueue();
+    setInterval(checkQueue, HEALTH_MS);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) { checkVersion(); checkHealth(); }
     });
