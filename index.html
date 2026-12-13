@@ -46,7 +46,6 @@
   'use strict';
   var FALLBACK = "https://ppc-solved-prep-picking.trycloudflare.com/?code=SKATEDEV";
   var DIRECT_URL = "http://skate.kekepart.top:8090/";
-  var DIRECT_PROBE = "http://skate.kekepart.top:8090/api/health";
   var GW_URL = "";
   var GW_PROBE = "";
   var STATIC_URL = "";
@@ -102,62 +101,37 @@
     });
   }
 
-  function showFail() {
-    if (done) return;
-    if (bar) bar.style.display = 'none';
-    if (msg) msg.className = 't err';
-    say("\u6682\u65f6\u8fdb\u4e0d\u53bb", '已尝试 IPv6 直连、代理隧道与临时入口，可点下方手动重试');
-    if (manual) {
-      manual.href = STATIC_URL || DIRECT_URL;
-      manual.textContent = STATIC_URL ? '进入静态备用版（单机可玩）' : '点这里重试直连地址';
-      manual.hidden = false;
-    }
+  say("\u6b63\u5728\u8fde\u8fdb\u573a\u5b50\u2026", '自动识别网络：代理通道 / 临时隧道 / IPv6直连');
+  if (manual) {
+    manual.href = DIRECT_URL;
+    manual.textContent = '点这里直接走 IPv6 直连（免代理）';
+    manual.hidden = false;
   }
 
-  say("\u6b63\u5728\u8fde\u8fdb\u573a\u5b50\u2026", '优先尝试直连 → 自动切换可用线路');
+  // 1) 代理命名隧道 (HTTPS)
+  var pGw = GW_URL
+    ? probe(GW_PROBE, 2600).then(function () { return { url: GW_URL, label: '已识别代理通道（HTTPS 免端口）' }; })
+    : Promise.reject(new Error('no gw'));
 
-  // 1) 并行探测：手机 IPv6 直连、Cloudflare 命名隧道(代理)、latest.json 临时隧道
-  var pDirect = probe(DIRECT_PROBE, 2800).then(function () { return { url: DIRECT_URL, label: 'IPv6 直连（免代理）', prio: 1 }; });
-  var pGw = GW_URL ? probe(GW_PROBE, 3500).then(function () { return { url: GW_URL, label: '代理高速通道', prio: 2 }; }) : Promise.reject(new Error('no gw'));
+  // 2) 临时公网隧道 (trycloudflare HTTPS，国内免代理/纯IPv4可用)
   var pTry = getLatest().then(function (d) {
     var u = (d && d.url) || FALLBACK;
     if (!u || !/^https:\/\//.test(u)) throw new Error('no try');
     var base = u.split('?')[0].replace(/\/+$/, '');
     if (SUFFIX && base.endsWith(SUFFIX.replace(/\/+$/, ''))) base = base.slice(0, -SUFFIX.replace(/\/+$/, '').length);
     var hp = base + (SUFFIX ? SUFFIX.replace(/\/+$/, '') : '') + '/api/health';
-    return probe(hp, 4500).then(function () { return { url: u, label: '临时公网隧道（免代理/IPv4可用）', prio: 3 }; });
+    return probe(hp, 3200).then(function () { return { url: u, label: '已连通临时公网隧道（免代理）' }; });
   });
 
-  // 先抢最快：若直连通，直接走直连；若直连不通，看代理隧道或临时隧道谁先通
-  Promise.race([
-    pDirect,
-    pGw.then(function (r) {
-      return new Promise(function (resolve) {
-        // 给直连 900ms 优先窗口，避免挂着梯子或双栈时抢跑，但不拖慢纯外网
-        var timer = setTimeout(function () { resolve(r); }, 900);
-        pDirect.then(function (d) { clearTimeout(timer); resolve(d); }, function () {});
-      });
-    }),
-    pTry.then(function (r) {
-      return new Promise(function (resolve) {
-        var timer = setTimeout(function () { resolve(r); }, 1400);
-        pDirect.then(function (d) { clearTimeout(timer); resolve(d); }, function () {
-          pGw.then(function (g) { clearTimeout(timer); resolve(g); }, function () {});
-        });
-      });
-    })
-  ]).then(function (win) {
+  // 谁先通走谁；如果两条 HTTPS 隧道都连不上（比如没挂代理且 429），立刻切到手机 IPv6 :8090 直连！
+  Promise.any([pGw, pTry]).then(function (win) {
     if (win && win.url) go(win.url, win.label);
   }).catch(function () {
-    Promise.any([pDirect, pGw, pTry]).then(function (win) {
-      if (win && win.url) go(win.url, win.label);
-    }).catch(function () {
-      if (STATIC_URL) {
-        go(STATIC_URL, '已切换到静态备用站（无手机连接）');
-      } else {
-        showFail();
-      }
-    });
+    if (DIRECT_URL) {
+      go(DIRECT_URL, '已自动切换到手机 IPv6 直连（免代理）');
+    } else if (STATIC_URL) {
+      go(STATIC_URL, '已切换到静态备用站');
+    }
   });
 })();
 </script>
